@@ -8,22 +8,22 @@ import signal
 import threading
 
 from app import repository
-from app.celery_app import publish_task
+from app.celery_app import enqueue_task
 from app.config import settings
 
 logger = logging.getLogger(__name__)
 
 
 def sweep() -> None:
-    requeued, failed = repository.recover_expired_tasks()
+    requeued, failed = repository.recover_abandoned_tasks()
     for task_id in requeued:
         logger.warning("Task %s lost its worker; requeued", task_id)
     for task_id in failed:
         logger.error("Task %s lost its worker and has no attempts left; failed", task_id)
 
-    # Each batch published stops being ready, so this ends once the backlog is cleared.
-    while count := repository.dispatch_ready_tasks(publish_task):
-        logger.info("Published %d ready tasks", count)
+    # Each batch enqueued stops being ready, so this ends once the backlog is cleared.
+    while count := repository.enqueue_ready_tasks(enqueue_task):
+        logger.info("Enqueued %d ready tasks", count)
 
 
 def run(stop: threading.Event) -> None:

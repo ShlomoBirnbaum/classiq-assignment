@@ -9,9 +9,9 @@ from app.models import TaskStatus
 
 
 @pytest.fixture
-def published(monkeypatch):
+def enqueued(monkeypatch):
     task_ids = []
-    monkeypatch.setattr(sweeper, "publish_task", task_ids.append)
+    monkeypatch.setattr(sweeper, "enqueue_task", task_ids.append)
     return task_ids
 
 
@@ -20,53 +20,53 @@ def set_in_past(column: str) -> None:
         connection.execute(text(f"UPDATE tasks SET {column} = now() - interval '1 s'"))
 
 
-def test_ready_task_is_published_once(database, published):
+def test_ready_task_is_enqueued_once(database, enqueued):
     task_id = repository.create_task("qasm")
     sweeper.sweep()
-    assert published == []
+    assert enqueued == []
 
-    set_in_past("next_dispatch_at")
+    set_in_past("next_enqueue_at")
     sweeper.sweep()
     sweeper.sweep()
 
-    assert published == [task_id]
+    assert enqueued == [task_id]
 
 
-def test_large_backlog_is_cleared_in_one_sweep(database, published):
+def test_large_backlog_is_cleared_in_one_sweep(database, enqueued):
     task_ids = {repository.create_task("qasm") for _ in range(101)}  # batch size is 100
-    set_in_past("next_dispatch_at")
+    set_in_past("next_enqueue_at")
 
     sweeper.sweep()
 
-    assert len(published) == 101
-    assert set(published) == task_ids
+    assert len(enqueued) == 101
+    assert set(enqueued) == task_ids
 
 
-def test_failed_publish_is_retried_by_next_sweep(database, monkeypatch):
+def test_failed_enqueue_is_retried_by_next_sweep(database, monkeypatch):
     task_id = repository.create_task("qasm")
-    set_in_past("next_dispatch_at")
+    set_in_past("next_enqueue_at")
 
-    def broken_publish(_):
+    def broken_enqueue(_):
         raise ConnectionError("redis is down")
 
-    monkeypatch.setattr(sweeper, "publish_task", broken_publish)
+    monkeypatch.setattr(sweeper, "enqueue_task", broken_enqueue)
     with pytest.raises(ConnectionError):
         sweeper.sweep()
 
-    published = []
-    monkeypatch.setattr(sweeper, "publish_task", published.append)
+    enqueued = []
+    monkeypatch.setattr(sweeper, "enqueue_task", enqueued.append)
     sweeper.sweep()
-    assert published == [task_id]
+    assert enqueued == [task_id]
 
 
-def test_task_of_a_dead_worker_is_requeued_and_published(database, published):
+def test_task_of_a_dead_worker_is_enqueued_again(database, enqueued):
     task_id = repository.create_task("qasm")
     repository.claim_task(task_id)
     set_in_past("lease_expires_at")
 
     sweeper.sweep()
 
-    assert published == [task_id]
+    assert enqueued == [task_id]
     assert repository.get_task(task_id).status == TaskStatus.PENDING
 
 

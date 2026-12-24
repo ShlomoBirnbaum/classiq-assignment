@@ -11,7 +11,7 @@ from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app import db, repository
-from app.celery_app import publish_task
+from app.celery_app import enqueue_task
 from app.config import settings
 from app.models import TaskStatus
 from app.schemas import TaskRequest, TaskSubmitted
@@ -96,10 +96,10 @@ def submit_task(request: TaskRequest) -> TaskSubmitted:
     task_id = repository.create_task(request.qc)
     # The task is committed, so it is accepted from here on, whatever happens to Redis.
     try:
-        publish_task(task_id)
+        enqueue_task(task_id)
         logger.info("Task %s submitted", task_id)
     except Exception as exc:
-        logger.warning("Task %s saved but not published; the sweeper will: %s", task_id, exc)
+        logger.warning("Task %s saved but not enqueued; the sweeper will do it: %s", task_id, exc)
     return TaskSubmitted(task_id=str(task_id), message="Task submitted successfully.")
 
 

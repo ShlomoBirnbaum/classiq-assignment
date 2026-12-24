@@ -9,14 +9,15 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     sweep_interval_seconds: int = 5
-    # A pending task not picked up within this time is published again.
-    dispatch_timeout_seconds: int = 60
+    # A pending task not picked up within this time is enqueued again.
+    requeue_after_seconds: int = 60
     # A circuit running longer than this is killed and its task fails.
     time_limit_seconds: int = 120
     # A running task is considered abandoned after this time. Keep it above the time limit.
     lease_seconds: int = 180
     max_attempts: int = 3
-    retry_backoff_seconds: int = 5
+    # Delay before the first retry; it doubles for each one after that.
+    retry_delay_seconds: int = 5
     simulator_max_memory_mb: int = 1024
 
 

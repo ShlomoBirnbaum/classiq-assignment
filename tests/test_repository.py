@@ -31,7 +31,7 @@ def expire_lease(task_id: uuid.UUID) -> None:
 
 
 def make_ready(task_id: uuid.UUID) -> None:
-    run_sql("UPDATE tasks SET next_dispatch_at = now() - interval '1 s' WHERE id = :id", id=task_id)
+    run_sql("UPDATE tasks SET next_enqueue_at = now() - interval '1 s' WHERE id = :id", id=task_id)
 
 
 def test_models_match_migration(migrated_database):
@@ -97,7 +97,7 @@ def test_stale_attempt_cannot_overwrite_newer_one():
     task_id = repository.create_task("qasm")
     repository.claim_task(task_id)
     expire_lease(task_id)
-    repository.recover_expired_tasks()
+    repository.recover_abandoned_tasks()
     assert repository.claim_task(task_id).attempts == 2
 
     assert not repository.complete_task(task_id, 1, {"stale": 1})
@@ -115,15 +115,15 @@ def test_retry_backs_off_then_fails():
         repository.claim_task(task_id)
         assert repository.retry_task(task_id, attempt)
         assert repository.get_task(task_id).status == TaskStatus.PENDING
-        assert seconds_until("next_dispatch_at", task_id) == pytest.approx(
-            settings.retry_backoff_seconds * 2 ** (attempt - 1), abs=2
+        assert seconds_until("next_enqueue_at", task_id) == pytest.approx(
+            settings.retry_delay_seconds * 2 ** (attempt - 1), abs=2
         )
 
     repository.claim_task(task_id)
     assert repository.retry_task(task_id, settings.max_attempts)
 
     task = repository.get_task(task_id)
-    assert (task.status, task.error) == (TaskStatus.FAILED, repository.ATTEMPTS_EXHAUSTED)
+    assert (task.status, task.error) == (TaskStatus.FAILED, repository.TOO_MANY_ATTEMPTS)
 
 
 def test_expired_lease_is_requeued_then_failed():
@@ -132,50 +132,50 @@ def test_expired_lease_is_requeued_then_failed():
     for _ in range(settings.max_attempts - 1):
         repository.claim_task(task_id)
         expire_lease(task_id)
-        assert repository.recover_expired_tasks() == ([task_id], [])
+        assert repository.recover_abandoned_tasks() == ([task_id], [])
         assert repository.get_task(task_id).status == TaskStatus.PENDING
 
     repository.claim_task(task_id)
     expire_lease(task_id)
-    assert repository.recover_expired_tasks() == ([], [task_id])
-    assert repository.get_task(task_id).error == repository.ATTEMPTS_EXHAUSTED
+    assert repository.recover_abandoned_tasks() == ([], [task_id])
+    assert repository.get_task(task_id).error == repository.TOO_MANY_ATTEMPTS
 
 
 def test_live_lease_is_left_alone():
     task_id = repository.create_task("qasm")
     repository.claim_task(task_id)
 
-    assert repository.recover_expired_tasks() == ([], [])
+    assert repository.recover_abandoned_tasks() == ([], [])
     assert repository.get_task(task_id).status == TaskStatus.RUNNING
 
 
-def test_only_ready_tasks_are_dispatched():
+def test_only_ready_tasks_are_enqueued():
     ready, running = repository.create_task("ready"), repository.create_task("running")
     repository.create_task("not ready yet")
     make_ready(ready)
     make_ready(running)
     repository.claim_task(running)
-    published = []
+    enqueued = []
 
-    assert repository.dispatch_ready_tasks(published.append) == 1
-    assert published == [ready]
-    # Just published, so it is no longer ready.
-    assert repository.dispatch_ready_tasks(published.append) == 0
+    assert repository.enqueue_ready_tasks(enqueued.append) == 1
+    assert enqueued == [ready]
+    # Just enqueued, so it is no longer ready.
+    assert repository.enqueue_ready_tasks(enqueued.append) == 0
 
 
-def test_failed_publish_leaves_task_ready():
+def test_failed_enqueue_leaves_task_ready():
     task_id = repository.create_task("qasm")
     make_ready(task_id)
 
-    def broken_publish(_):
+    def broken_enqueue(_):
         raise ConnectionError("redis is down")
 
     with pytest.raises(ConnectionError):
-        repository.dispatch_ready_tasks(broken_publish)
+        repository.enqueue_ready_tasks(broken_enqueue)
 
-    published = []
-    repository.dispatch_ready_tasks(published.append)
-    assert published == [task_id]
+    enqueued = []
+    repository.enqueue_ready_tasks(enqueued.append)
+    assert enqueued == [task_id]
 
 
 @pytest.mark.parametrize("status", ["completed", "failed", "nonsense"])

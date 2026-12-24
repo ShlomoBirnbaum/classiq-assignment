@@ -2,8 +2,9 @@ import uuid
 
 import pytest
 from celery.exceptions import TimeLimitExceeded
+from sqlalchemy import text
 
-from app import repository, worker
+from app import db, repository, worker
 from app.config import settings
 from app.models import TaskStatus
 from app.quantum import CircuitError
@@ -113,4 +114,25 @@ def test_repeated_unexpected_error_fails_without_leaking_details(circuit):
     for _ in range(settings.max_attempts):
         task = execute(task_id)
 
-    assert (task.status, task.error) == (TaskStatus.FAILED, repository.ATTEMPTS_EXHAUSTED)
+    assert (task.status, task.error) == (TaskStatus.FAILED, repository.TOO_MANY_ATTEMPTS)
+
+
+def test_result_of_an_abandoned_attempt_is_ignored(monkeypatch, caplog):
+    task_id = repository.create_task("qasm")
+
+    def slow_run(_):
+        """While this attempt runs, its lease expires and another worker takes the task."""
+        with db.engine.begin() as connection:
+            connection.execute(text("UPDATE tasks SET lease_expires_at = now()"))
+        repository.recover_abandoned_tasks()
+        repository.claim_task(task_id)
+        return {"0": 1024}
+
+    monkeypatch.setattr(worker, "run_circuit", slow_run)
+    caplog.set_level("INFO")
+
+    task = execute(task_id)
+
+    assert (task.status, task.result, task.attempts) == (TaskStatus.RUNNING, None, 2)
+    assert "attempt 1 no longer owns this task" in caplog.text
+    assert "finished" not in caplog.text

@@ -18,7 +18,7 @@ celery_app.conf.update(
 )
 
 
-def publish_task(task_id: uuid.UUID) -> None:
+def enqueue_task(task_id: uuid.UUID) -> None:
     """Send the task ID to the workers. Raises if Redis is unavailable.
 
     One immediate retry covers a pooled connection left dead by a Redis restart.

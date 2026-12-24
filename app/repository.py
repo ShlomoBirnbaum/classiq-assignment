@@ -13,7 +13,7 @@ from app.config import settings
 from app.db import SessionLocal
 from app.models import Task, TaskStatus
 
-ATTEMPTS_EXHAUSTED = "Task could not be completed after several attempts."
+TOO_MANY_ATTEMPTS = "Task could not be completed after several attempts."
 
 
 def _seconds_from_now(seconds: float) -> ColumnElement:
@@ -23,7 +23,7 @@ def _seconds_from_now(seconds: float) -> ColumnElement:
 def create_task(qasm: str) -> uuid.UUID:
     with SessionLocal.begin() as session:
         task = Task(
-            qasm=qasm, next_dispatch_at=_seconds_from_now(settings.dispatch_timeout_seconds)
+            qasm=qasm, next_enqueue_at=_seconds_from_now(settings.requeue_after_seconds)
         )
         session.add(task)
         session.flush()
@@ -54,24 +54,24 @@ def claim_task(task_id: uuid.UUID) -> Task | None:
 
 
 def complete_task(task_id: uuid.UUID, attempt: int, result: dict[str, int]) -> bool:
-    return _finish_attempt(task_id, attempt, status=TaskStatus.COMPLETED, result=result)
+    return _update_running_task(task_id, attempt, status=TaskStatus.COMPLETED, result=result)
 
 
 def fail_task(task_id: uuid.UUID, attempt: int, error: str) -> bool:
-    return _finish_attempt(task_id, attempt, status=TaskStatus.FAILED, error=error)
+    return _update_running_task(task_id, attempt, status=TaskStatus.FAILED, error=error)
 
 
 def retry_task(task_id: uuid.UUID, attempt: int) -> bool:
     """Send the task back to pending with exponential backoff, or fail it if out of attempts."""
     if attempt >= settings.max_attempts:
-        return fail_task(task_id, attempt, ATTEMPTS_EXHAUSTED)
-    delay = settings.retry_backoff_seconds * 2 ** (attempt - 1)
-    return _finish_attempt(
-        task_id, attempt, status=TaskStatus.PENDING, next_dispatch_at=_seconds_from_now(delay)
+        return fail_task(task_id, attempt, TOO_MANY_ATTEMPTS)
+    delay = settings.retry_delay_seconds * 2 ** (attempt - 1)
+    return _update_running_task(
+        task_id, attempt, status=TaskStatus.PENDING, next_enqueue_at=_seconds_from_now(delay)
     )
 
 
-def _finish_attempt(task_id: uuid.UUID, attempt: int, **values) -> bool:
+def _update_running_task(task_id: uuid.UUID, attempt: int, **values) -> bool:
     """Returns False, changing nothing, if this attempt no longer owns the task."""
     with SessionLocal.begin() as session:
         updated_id = session.scalar(
@@ -87,41 +87,41 @@ def _finish_attempt(task_id: uuid.UUID, attempt: int, **values) -> bool:
         return updated_id is not None
 
 
-def recover_expired_tasks() -> tuple[list[uuid.UUID], list[uuid.UUID]]:
+def recover_abandoned_tasks() -> tuple[list[uuid.UUID], list[uuid.UUID]]:
     """Handle running tasks whose worker disappeared. Returns (requeued IDs, failed IDs)."""
     expired = (Task.status == TaskStatus.RUNNING, Task.lease_expires_at <= func.now())
     with SessionLocal.begin() as session:
         failed = session.scalars(
             update(Task)
             .where(*expired, Task.attempts >= settings.max_attempts)
-            .values(status=TaskStatus.FAILED, error=ATTEMPTS_EXHAUSTED, lease_expires_at=None)
+            .values(status=TaskStatus.FAILED, error=TOO_MANY_ATTEMPTS, lease_expires_at=None)
             .returning(Task.id)
         ).all()
         requeued = session.scalars(
             update(Task)
             .where(*expired, Task.attempts < settings.max_attempts)
             .values(
-                status=TaskStatus.PENDING, next_dispatch_at=func.now(), lease_expires_at=None
+                status=TaskStatus.PENDING, next_enqueue_at=func.now(), lease_expires_at=None
             )
             .returning(Task.id)
         ).all()
         return list(requeued), list(failed)
 
 
-def dispatch_ready_tasks(publish: Callable[[uuid.UUID], None], limit: int = 100) -> int:
-    """Publish ready tasks: those that are pending and whose next_dispatch_at has passed.
+def enqueue_ready_tasks(enqueue: Callable[[uuid.UUID], None], limit: int = 100) -> int:
+    """Enqueue ready tasks: those that are pending and whose next_enqueue_at has passed.
 
-    If publish raises, they all stay ready for the next call.
+    If enqueue raises, they all stay ready for the next call.
     """
     with SessionLocal.begin() as session:
         tasks = session.scalars(
             select(Task)
-            .where(Task.status == TaskStatus.PENDING, Task.next_dispatch_at <= func.now())
-            .order_by(Task.next_dispatch_at)
+            .where(Task.status == TaskStatus.PENDING, Task.next_enqueue_at <= func.now())
+            .order_by(Task.next_enqueue_at)
             .limit(limit)
             .with_for_update(skip_locked=True)
         ).all()
         for task in tasks:
-            publish(task.id)
-            task.next_dispatch_at = _seconds_from_now(settings.dispatch_timeout_seconds)
+            enqueue(task.id)
+            task.next_enqueue_at = _seconds_from_now(settings.requeue_after_seconds)
         return len(tasks)

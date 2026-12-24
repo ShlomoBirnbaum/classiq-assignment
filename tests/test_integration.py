@@ -88,7 +88,7 @@ def compose(*args: str) -> None:
 
 @pytest.mark.skipif(shutil.which("docker") is None, reason="needs the docker command")
 def test_task_submitted_while_redis_is_down_is_not_lost(api):
-    """Takes about a minute: the sweeper waits that long before publishing a task again."""
+    """Takes about a minute: the sweeper waits that long before enqueueing a task again."""
     compose("stop", "redis")
     try:
         assert api.get("/health").json()["redis"] == "down"

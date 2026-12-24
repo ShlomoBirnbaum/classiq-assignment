@@ -16,10 +16,10 @@ UNAVAILABLE = {"status": "error", "message": "Service temporarily unavailable."}
 
 
 @pytest.fixture
-def published(monkeypatch):
-    """Capture published task IDs instead of sending them to Redis."""
+def enqueued(monkeypatch):
+    """Capture enqueued task IDs instead of sending them to Redis."""
     task_ids = []
-    monkeypatch.setattr(main, "publish_task", task_ids.append)
+    monkeypatch.setattr(main, "enqueue_task", task_ids.append)
     return task_ids
 
 
@@ -36,7 +36,7 @@ def count_tasks() -> int:
         return session.scalar(select(func.count()).select_from(Task))
 
 
-def test_submit_saves_and_publishes_task(database, published):
+def test_submit_saves_and_enqueues_task(database, enqueued):
     response = client.post("/tasks", json={"qc": "OPENQASM 3.0;"})
 
     assert response.status_code == 202
@@ -45,24 +45,24 @@ def test_submit_saves_and_publishes_task(database, published):
         "task_id": str(task_id),
         "message": "Task submitted successfully.",
     }
-    assert published == [task_id]
+    assert enqueued == [task_id]
     assert repository.get_task(task_id).qasm == "OPENQASM 3.0;"
 
 
-def test_task_is_committed_before_it_is_published(database, monkeypatch):
+def test_task_is_committed_before_it_is_enqueued(database, monkeypatch):
     seen = []
-    monkeypatch.setattr(main, "publish_task", lambda id_: seen.append(repository.get_task(id_)))
+    monkeypatch.setattr(main, "enqueue_task", lambda id_: seen.append(repository.get_task(id_)))
 
     client.post("/tasks", json={"qc": "qasm"})
 
     assert seen[0].status == TaskStatus.PENDING
 
 
-def test_submit_succeeds_when_publish_fails(database, monkeypatch):
-    def broken_publish(_):
+def test_submit_succeeds_when_enqueue_fails(database, monkeypatch):
+    def broken_enqueue(_):
         raise ConnectionError("redis is down")
 
-    monkeypatch.setattr(main, "publish_task", broken_publish)
+    monkeypatch.setattr(main, "enqueue_task", broken_enqueue)
 
     response = client.post("/tasks", json={"qc": "qasm"})
 
@@ -88,14 +88,14 @@ def test_submit_succeeds_when_publish_fails(database, monkeypatch):
     ids=["not-json", "empty", "list", "missing", "null", "number", "empty-qc", "blank", "nul",
          "lone-surrogate", "too-long"],
 )
-def test_malformed_request_is_rejected(database, published, body):
+def test_malformed_request_is_rejected(database, enqueued, body):
     response = client.post("/tasks", content=body, headers={"Content-Type": "application/json"})
 
     assert response.status_code == 422
     assert response.json()["detail"][0]["msg"]
     assert len(response.content) < 1000  # the input isn't echoed back
     assert count_tasks() == 0
-    assert published == []
+    assert enqueued == []
 
 
 def test_get_pending_and_running(database):
@@ -136,10 +136,10 @@ def test_get_unknown_task(database, task_id):
     assert (response.status_code, response.json()) == (404, NOT_FOUND)
 
 
-def test_database_down_returns_503(database_down, published):
+def test_database_down_returns_503(database_down, enqueued):
     for response in (
         client.post("/tasks", json={"qc": "qasm"}),
         client.get(f"/tasks/{uuid.uuid4()}"),
     ):
         assert (response.status_code, response.json()) == (503, UNAVAILABLE)
-    assert published == []
+    assert enqueued == []

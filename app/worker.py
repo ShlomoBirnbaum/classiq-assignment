@@ -58,7 +58,10 @@ def execute_task(task_id: str) -> None:
         saved = repository.retry_task(task.id, task.attempts)
     else:
         saved = repository.complete_task(task.id, task.attempts, counts)
-        logger.info("Task %s finished", task_id)
+        if saved:
+            logger.info("Task %s finished", task_id)
 
     if not saved:
-        logger.warning("Task %s: attempt %d was superseded", task_id, task.attempts)
+        logger.warning(
+            "Task %s: attempt %d no longer owns this task; result ignored", task_id, task.attempts
+        )

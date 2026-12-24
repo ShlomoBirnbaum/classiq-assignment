@@ -69,7 +69,7 @@ services:
       timeout: 3s
       retries: 20
 
-  # Dispatch only. Losing its data is safe, so it has no volume.
+  # Only carries task IDs. Losing its data is safe, so it has no volume.
   redis:
     image: redis:7-alpine
     restart: unless-stopped

@@ -24,8 +24,8 @@ class Task(Base):
     __tablename__ = "tasks"
     __table_args__ = (
         Index(
-            "tasks_pending_dispatch_idx",
-            "next_dispatch_at",
+            "tasks_pending_enqueue_idx",
+            "next_enqueue_at",
             postgresql_where=text("status = 'pending'"),
         ),
         Index(
@@ -42,8 +42,8 @@ class Task(Base):
     error: Mapped[str | None] = mapped_column(Text)
     # Counted at claim time, so attempts that kill the worker are counted too.
     attempts: Mapped[int] = mapped_column(server_default="0")
-    # A pending task past this time is (re)published by the sweeper.
-    next_dispatch_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # A pending task past this time is (re)enqueued by the sweeper.
+    next_enqueue_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # A running task past this time is assumed to have lost its worker.
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
