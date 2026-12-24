@@ -34,6 +34,14 @@ services:
       redis:
         condition: service_healthy
 
+  # Requeues tasks that lost their queue message or their worker.
+  sweeper:
+    <<: *app
+    command: ["python", "-m", "app.sweeper"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
   # Runs once and exits; the other app services wait for it.
   migrate:
     <<: *app

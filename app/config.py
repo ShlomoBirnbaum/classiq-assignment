@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     log_level: str = "INFO"
 
+    sweep_interval_seconds: int = 5
     # A pending task not picked up within this time is published again.
     dispatch_timeout_seconds: int = 60
     # A circuit running longer than this is killed and its task fails.

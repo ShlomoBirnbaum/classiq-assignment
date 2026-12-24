@@ -22,7 +22,7 @@ A small sweeper process requeues stale `pending` tasks and `running` tasks with 
 - [x] DB model and task repository
 - [x] POST /tasks and GET /tasks/<id>
 - [x] Celery worker and quantum execution
-- [ ] Retry/requeue task-integrity logic
+- [x] Retry/requeue task-integrity logic (sweeper)
 - [ ] Tests: API, quantum, integration
 - [ ] README and final clean run
 - [ ] Submit
@@ -33,14 +33,14 @@ A small sweeper process requeues stale `pending` tasks and `running` tasks with 
 - Stage 2: repository tests on real Postgres; migration run by Compose
 - Stage 3: API tests; real submissions with Redis stopped are saved and return 202
 - Stage 4: quantum and worker tests; in the real container: Bell, invalid QASM, memory cap, time limit, recovery after a killed process
+- Stage 5: sweeper tests; crash drills on the real stack with shortened timeouts, no task lost: submit while Redis is down, queue wiped, worker killed mid-circuit, Postgres killed mid-circuit, Postgres down when the time limit is reached
 
 Test files can run in parallel if each run gets its own `TEST_DATABASE_URL` (name ending in `_test`).
 
 ## Known issues
 
 - With Redis stopped, POST takes 2-4 s because of the DNS lookup of the stopped container
-- Until the sweeper exists, a task whose message is lost stays pending
 
 ## Next step
 
-- Stage 5: build the sweeper
+- Stage 6: integration tests against the running stack
