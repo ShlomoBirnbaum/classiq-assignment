@@ -29,8 +29,12 @@ def test_bell_circuit():
         "OPENQASM 3.0; qubit q; undefined_gate q;",
         'OPENQASM 2.0; include "qelib1.inc"; qreg q[1];',
         'OPENQASM 3.0; include "/etc/passwd";',
+        "OPENQASM 3.0; qubit[2] q; bit c; c = measure q[5];",
+        HEADER + "qubit q; rx(1/0) q;",
     ],
-    ids=["garbage", "syntax", "undefined-gate", "qasm2", "file-include"],
+    ids=[
+        "garbage", "syntax", "undefined-gate", "qasm2", "file-include", "bad-index", "zero-division",
+    ],
 )
 def test_invalid_qasm(qasm):
     with pytest.raises(CircuitError, match="^Invalid QASM3: .+"):
@@ -45,6 +49,11 @@ def test_syntax_error_reports_its_position():
 def test_circuit_without_measurements():
     with pytest.raises(CircuitError, match="no measurements"):
         run_circuit(HEADER + "qubit q; h q;")
+
+
+def test_input_without_a_value():
+    with pytest.raises(CircuitError, match="inputs without a value: theta"):
+        run_circuit(HEADER + "input float theta; qubit q; bit c; rx(theta) q; c = measure q;")
 
 
 def test_too_many_qubits():
