@@ -1,4 +1,5 @@
 from sqlalchemy import create_engine, text
+from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
 
@@ -8,6 +9,9 @@ engine = create_engine(
     pool_pre_ping=True,
     connect_args={"connect_timeout": 3},
 )
+
+# Returned objects stay readable after their transaction ends.
+SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
 
 def ping() -> None:

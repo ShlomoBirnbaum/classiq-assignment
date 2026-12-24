@@ -18,7 +18,7 @@ A small sweeper process requeues stale `pending` tasks and `running` tasks with 
 ## Stages
 
 - [x] Skeleton: FastAPI, config, health, Docker Compose
-- [ ] DB model and task repository
+- [x] DB model and task repository
 - [ ] POST /tasks and GET /tasks/<id>
 - [ ] Celery worker and quantum execution
 - [ ] Retry/requeue task-integrity logic
@@ -29,7 +29,10 @@ A small sweeper process requeues stale `pending` tasks and `running` tasks with 
 ## Tests run
 
 - Stage 1: health tests; stack started from clean; `/health` checked with Redis and Postgres stopped
+- Stage 2: repository tests on real Postgres; migration run by Compose
+
+Test files can run in parallel if each run gets its own `TEST_DATABASE_URL` (name ending in `_test`).
 
 ## Next step
 
-- Stage 2
+- Stage 3
