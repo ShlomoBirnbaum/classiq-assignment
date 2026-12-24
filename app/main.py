@@ -1,14 +1,20 @@
 import logging
+import uuid
 
 import redis
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from redis.backoff import NoBackoff
 from redis.retry import Retry
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
-from app import db
+from app import db, repository
+from app.celery_app import publish_task
 from app.config import settings
+from app.models import TaskStatus
+from app.schemas import TaskRequest, TaskSubmitted
 
 logging.basicConfig(
     level=settings.log_level,
@@ -62,3 +68,52 @@ def health() -> JSONResponse:
             "redis": "up" if redis_is_up() else "down",
         },
     )
+
+
+def error_response(status_code: int, message: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code, content={"status": "error", "message": message}
+    )
+
+
+@app.exception_handler(OperationalError)
+@app.exception_handler(InterfaceError)
+@app.exception_handler(PoolTimeoutError)
+def database_unavailable(request: Request, exc: SQLAlchemyError) -> JSONResponse:
+    logger.error("Database unavailable during %s %s: %s", request.method, request.url.path, exc)
+    return error_response(503, "Service temporarily unavailable.")
+
+
+@app.exception_handler(RequestValidationError)
+def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI's usual 422 body, without echoing the submitted input back."""
+    detail = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
+@app.post("/tasks", status_code=202)
+def submit_task(request: TaskRequest) -> TaskSubmitted:
+    task_id = repository.create_task(request.qc)
+    # The task is committed, so it is accepted from here on, whatever happens to Redis.
+    try:
+        publish_task(task_id)
+        logger.info("Task %s submitted", task_id)
+    except Exception as exc:
+        logger.warning("Task %s saved but not published; the sweeper will: %s", task_id, exc)
+    return TaskSubmitted(task_id=str(task_id), message="Task submitted successfully.")
+
+
+@app.get("/tasks/{task_id}")
+def read_task(task_id: str) -> JSONResponse:
+    try:
+        task = repository.get_task(uuid.UUID(task_id))
+    except ValueError:  # Not a UUID, so it can't be one of our IDs
+        task = None
+
+    if task is None:
+        return error_response(404, "Task not found.")
+    if task.status == TaskStatus.COMPLETED:
+        return JSONResponse({"status": "completed", "result": task.result})
+    if task.status == TaskStatus.FAILED:
+        return JSONResponse({"status": "failed", "message": task.error})
+    return JSONResponse({"status": "pending", "message": "Task is still in progress."})
