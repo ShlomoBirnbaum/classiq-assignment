@@ -17,7 +17,9 @@ def run_circuit(qasm: str) -> dict[str, int]:
     """Simulate an OpenQASM 3 program and return its measurement counts."""
     try:
         circuit = qasm3.loads(qasm)
-    except (QASM3ParsingError, QiskitError, RecursionError) as exc:
+    except QASM3ParsingError as exc:
+        raise CircuitError(f"Invalid QASM3: {_syntax_error(exc)}") from exc
+    except (QiskitError, RecursionError) as exc:
         raise CircuitError(f"Invalid QASM3: {_message(exc)}") from exc
 
     # Without a cap, one large circuit could use up the machine's memory.
@@ -34,6 +36,15 @@ def run_circuit(qasm: str) -> dict[str, int]:
         return result.get_counts()
     except QiskitError as exc:
         raise CircuitError("Circuit has no measurements, so there are no counts.") from exc
+
+
+def _syntax_error(exc: QASM3ParsingError) -> str:
+    """The parser often says only "parse failed"; its cause knows which token was wrong."""
+    cause = exc.__cause__
+    token = getattr(cause.args[0], "offendingToken", None) if cause and cause.args else None
+    if token is None:
+        return str(exc)
+    return f"syntax error at line {token.line}, column {token.column + 1}"
 
 
 def _message(exc: Exception) -> str:

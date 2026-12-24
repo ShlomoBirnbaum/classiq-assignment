@@ -37,6 +37,11 @@ def test_invalid_qasm(qasm):
         run_circuit(qasm)
 
 
+def test_syntax_error_reports_its_position():
+    with pytest.raises(CircuitError, match="syntax error at line 2, column 9$"):
+        run_circuit("OPENQASM 3.0;\nqubit[2 q;")
+
+
 def test_circuit_without_measurements():
     with pytest.raises(CircuitError, match="no measurements"):
         run_circuit(HEADER + "qubit q; h q;")

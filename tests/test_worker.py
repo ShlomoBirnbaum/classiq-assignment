@@ -1,7 +1,7 @@
 import uuid
 
 import pytest
-from celery.exceptions import SoftTimeLimitExceeded
+from celery.exceptions import TimeLimitExceeded
 
 from app import repository, worker
 from app.config import settings
@@ -53,19 +53,46 @@ def test_duplicate_message_runs_circuit_once(circuit):
     assert (task.status, task.attempts) == (TaskStatus.COMPLETED, 1)
 
 
-@pytest.mark.parametrize(
-    ("error", "message"),
-    [
-        (CircuitError("Invalid QASM3: oops"), "Invalid QASM3: oops"),
-        (SoftTimeLimitExceeded(), "Circuit exceeded the time limit."),
-    ],
-)
-def test_permanent_error_is_not_retried(circuit, error, message):
-    circuit(error)
+def test_circuit_error_is_not_retried(circuit):
+    circuit(CircuitError("Invalid QASM3: oops"))
 
     task = execute(repository.create_task("qasm"))
 
-    assert (task.status, task.error, task.attempts) == (TaskStatus.FAILED, message, 1)
+    assert (task.status, task.error, task.attempts) == (
+        TaskStatus.FAILED,
+        "Invalid QASM3: oops",
+        1,
+    )
+
+
+def report_failure(task_id: uuid.UUID, error: Exception):
+    """Call the hook the way Celery does when an attempt ends with an error."""
+    worker.execute_task.on_failure(error, "celery-id", [str(task_id)], {}, None)
+    return repository.get_task(task_id)
+
+
+def test_timeout_fails_the_running_task():
+    task_id = repository.create_task("qasm")
+    repository.claim_task(task_id)
+
+    task = report_failure(task_id, TimeLimitExceeded(120))
+
+    assert (task.status, task.error) == (TaskStatus.FAILED, worker.TIME_LIMIT_EXCEEDED)
+
+
+def test_timeout_does_not_change_a_finished_task():
+    task_id = repository.create_task("qasm")
+    repository.claim_task(task_id)
+    repository.complete_task(task_id, 1, {"0": 1024})
+
+    assert report_failure(task_id, TimeLimitExceeded(120)).status == TaskStatus.COMPLETED
+
+
+def test_other_errors_are_left_for_recovery():
+    task_id = repository.create_task("qasm")
+    repository.claim_task(task_id)
+
+    assert report_failure(task_id, ConnectionError("db")).status == TaskStatus.RUNNING
 
 
 def test_unexpected_error_is_retried_until_it_succeeds(circuit):

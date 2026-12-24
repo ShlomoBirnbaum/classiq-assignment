@@ -10,8 +10,8 @@ EXECUTE_TASK = "execute_task"
 celery_app = Celery("quantum_tasks", broker=settings.redis_url)
 celery_app.conf.update(
     task_ignore_result=True,
-    task_soft_time_limit=settings.soft_time_limit_seconds,
-    task_time_limit=settings.hard_time_limit_seconds,
+    # No soft limit: Aer's compiled code blocks the signal that it relies on.
+    task_time_limit=settings.time_limit_seconds,
     worker_prefetch_multiplier=1,
     broker_connection_retry_on_startup=True,
     broker_transport_options={"socket_connect_timeout": 2},

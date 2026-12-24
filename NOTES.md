@@ -14,13 +14,14 @@ A small sweeper process requeues stale `pending` tasks and `running` tasks with 
 - [x] Invalid QASM: accepted with 202, then async `failed` status
 - [x] Shots: fixed at 1024
 - [ ] Submission: private GitLab, public GitLab, or ZIP?
+- Time limit: one hard limit only. Aer's compiled code blocks Celery's soft-limit signal, so the process is killed and the task fails once
 
 ## Stages
 
 - [x] Skeleton: FastAPI, config, health, Docker Compose
 - [x] DB model and task repository
 - [x] POST /tasks and GET /tasks/<id>
-- [ ] Celery worker and quantum execution (code and tests done; still to check in the real container)
+- [x] Celery worker and quantum execution
 - [ ] Retry/requeue task-integrity logic
 - [ ] Tests: API, quantum, integration
 - [ ] README and final clean run
@@ -31,7 +32,7 @@ A small sweeper process requeues stale `pending` tasks and `running` tasks with 
 - Stage 1: health tests; stack started from clean; `/health` checked with Redis and Postgres stopped
 - Stage 2: repository tests on real Postgres; migration run by Compose
 - Stage 3: API tests; real submissions with Redis stopped are saved and return 202
-- Stage 4: quantum and worker tests; worker container not run yet
+- Stage 4: quantum and worker tests; in the real container: Bell, invalid QASM, memory cap, time limit, recovery after a killed process
 
 Test files can run in parallel if each run gets its own `TEST_DATABASE_URL` (name ending in `_test`).
 
@@ -39,8 +40,7 @@ Test files can run in parallel if each run gets its own `TEST_DATABASE_URL` (nam
 
 - With Redis stopped, POST takes 2-4 s because of the DNS lookup of the stopped container
 - Until the sweeper exists, a task whose message is lost stays pending
-- Dev VM disk is low (1.4 GB free on 24 Dec)
 
 ## Next step
 
-- Start the worker container and check forked processes, memory cap and time limits, then build the sweeper
+- Stage 5: build the sweeper
