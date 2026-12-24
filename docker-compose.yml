@@ -1,6 +1,5 @@
 x-app: &app
   build: .
-  image: quantum-tasks
   restart: unless-stopped
   # Looking up a stopped container's name takes 4 s by default; socket timeouts don't cover it.
   dns_opt: ["timeout:1", "attempts:1"]

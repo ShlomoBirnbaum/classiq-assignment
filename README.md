@@ -79,7 +79,7 @@ client ──> api ──1. save task──────────> postgres <�
 | `redis` | Carries task IDs to the worker; losing its data loses no tasks |
 | `migrate` | Creates the database schema with Alembic, then exits |
 
-All the application services share one image. The code is in `app/`:
+All the application services are built from the same `Dockerfile`. The code is in `app/`:
 
 | File | Contents |
 |---|---|
