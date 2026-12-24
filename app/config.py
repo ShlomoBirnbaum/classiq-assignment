@@ -1,3 +1,6 @@
+from typing import Self
+
+from pydantic import model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -13,12 +16,18 @@ class Settings(BaseSettings):
     requeue_after_seconds: int = 60
     # A circuit running longer than this is killed and its task fails.
     time_limit_seconds: int = 120
-    # A running task is considered abandoned after this time. Keep it above the time limit.
+    # A running task is considered abandoned after this time. It must exceed the time limit.
     lease_seconds: int = 180
     max_attempts: int = 3
     # Delay before the first retry; it doubles for each one after that.
     retry_delay_seconds: int = 5
     simulator_max_memory_mb: int = 1024
+
+    @model_validator(mode="after")
+    def check_lease(self) -> Self:
+        if self.lease_seconds <= self.time_limit_seconds:
+            raise ValueError("lease_seconds must be greater than time_limit_seconds")
+        return self
 
 
 settings = Settings()
