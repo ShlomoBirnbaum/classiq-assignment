@@ -108,8 +108,11 @@ def recover_expired_tasks() -> tuple[list[uuid.UUID], list[uuid.UUID]]:
         return list(requeued), list(failed)
 
 
-def dispatch_due_tasks(publish: Callable[[uuid.UUID], None], limit: int = 100) -> int:
-    """Publish overdue pending tasks. If publish raises, they all stay due for the next call."""
+def dispatch_ready_tasks(publish: Callable[[uuid.UUID], None], limit: int = 100) -> int:
+    """Publish ready tasks: those that are pending and whose next_dispatch_at has passed.
+
+    If publish raises, they all stay ready for the next call.
+    """
     with SessionLocal.begin() as session:
         tasks = session.scalars(
             select(Task)

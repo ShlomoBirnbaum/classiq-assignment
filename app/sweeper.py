@@ -21,9 +21,9 @@ def sweep() -> None:
     for task_id in failed:
         logger.error("Task %s lost its worker and has no attempts left; failed", task_id)
 
-    # Each batch published stops being due, so this ends once the backlog is cleared.
-    while count := repository.dispatch_due_tasks(publish_task):
-        logger.info("Published %d overdue tasks", count)
+    # Each batch published stops being ready, so this ends once the backlog is cleared.
+    while count := repository.dispatch_ready_tasks(publish_task):
+        logger.info("Published %d ready tasks", count)
 
 
 def run(stop: threading.Event) -> None:

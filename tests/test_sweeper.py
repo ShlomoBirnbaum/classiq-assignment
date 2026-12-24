@@ -20,7 +20,7 @@ def set_in_past(column: str) -> None:
         connection.execute(text(f"UPDATE tasks SET {column} = now() - interval '1 s'"))
 
 
-def test_overdue_task_is_published_once(database, published):
+def test_ready_task_is_published_once(database, published):
     task_id = repository.create_task("qasm")
     sweeper.sweep()
     assert published == []

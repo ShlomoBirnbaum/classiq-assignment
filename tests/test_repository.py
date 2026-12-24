@@ -30,7 +30,7 @@ def expire_lease(task_id: uuid.UUID) -> None:
     run_sql("UPDATE tasks SET lease_expires_at = now() - interval '1 s' WHERE id = :id", id=task_id)
 
 
-def make_due(task_id: uuid.UUID) -> None:
+def make_ready(task_id: uuid.UUID) -> None:
     run_sql("UPDATE tasks SET next_dispatch_at = now() - interval '1 s' WHERE id = :id", id=task_id)
 
 
@@ -149,32 +149,32 @@ def test_live_lease_is_left_alone():
     assert repository.get_task(task_id).status == TaskStatus.RUNNING
 
 
-def test_only_due_pending_tasks_are_dispatched():
-    due, running = repository.create_task("due"), repository.create_task("running")
-    repository.create_task("not due yet")
-    make_due(due)
-    make_due(running)
+def test_only_ready_tasks_are_dispatched():
+    ready, running = repository.create_task("ready"), repository.create_task("running")
+    repository.create_task("not ready yet")
+    make_ready(ready)
+    make_ready(running)
     repository.claim_task(running)
     published = []
 
-    assert repository.dispatch_due_tasks(published.append) == 1
-    assert published == [due]
-    # Just published, so it is no longer due.
-    assert repository.dispatch_due_tasks(published.append) == 0
+    assert repository.dispatch_ready_tasks(published.append) == 1
+    assert published == [ready]
+    # Just published, so it is no longer ready.
+    assert repository.dispatch_ready_tasks(published.append) == 0
 
 
-def test_failed_publish_leaves_task_due():
+def test_failed_publish_leaves_task_ready():
     task_id = repository.create_task("qasm")
-    make_due(task_id)
+    make_ready(task_id)
 
     def broken_publish(_):
         raise ConnectionError("redis is down")
 
     with pytest.raises(ConnectionError):
-        repository.dispatch_due_tasks(broken_publish)
+        repository.dispatch_ready_tasks(broken_publish)
 
     published = []
-    repository.dispatch_due_tasks(published.append)
+    repository.dispatch_ready_tasks(published.append)
     assert published == [task_id]
 
 
