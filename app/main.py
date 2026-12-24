@@ -8,7 +8,6 @@ from fastapi.responses import JSONResponse
 from redis.backoff import NoBackoff
 from redis.retry import Retry
 from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError
-from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app import db, repository
 from app.celery_app import enqueue_task
@@ -78,7 +77,6 @@ def error_response(status_code: int, message: str) -> JSONResponse:
 
 @app.exception_handler(OperationalError)
 @app.exception_handler(InterfaceError)
-@app.exception_handler(PoolTimeoutError)
 def database_unavailable(request: Request, exc: SQLAlchemyError) -> JSONResponse:
     logger.error("Database unavailable during %s %s: %s", request.method, request.url.path, exc)
     return error_response(503, "Service temporarily unavailable.")

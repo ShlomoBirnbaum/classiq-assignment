@@ -3,10 +3,9 @@ import uuid
 
 from celery import Task as CeleryTask
 from celery.exceptions import TimeLimitExceeded
-from celery.signals import worker_process_init
 from celery.utils.log import get_task_logger
 
-from app import db, repository
+from app import repository
 from app.celery_app import EXECUTE_TASK, celery_app
 from app.quantum import CircuitError, run_circuit
 
@@ -14,12 +13,6 @@ logger = get_task_logger(__name__)
 logging.getLogger("qiskit").setLevel(logging.WARNING)  # logs every compiler pass at INFO
 
 TIME_LIMIT_EXCEEDED = "Circuit exceeded the time limit."
-
-
-@worker_process_init.connect
-def use_own_database_connections(**_) -> None:
-    """Connections opened by the parent process must not be shared after a fork."""
-    db.engine.dispose(close=False)
 
 
 class CircuitTask(CeleryTask):

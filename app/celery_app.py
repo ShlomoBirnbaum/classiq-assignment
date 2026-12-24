@@ -14,7 +14,8 @@ celery_app.conf.update(
     task_time_limit=settings.time_limit_seconds,
     worker_prefetch_multiplier=1,
     broker_connection_retry_on_startup=True,
-    broker_transport_options={"socket_connect_timeout": 2},
+    # Without a socket timeout, a frozen Redis would block a submission forever.
+    broker_transport_options={"socket_connect_timeout": 2, "socket_timeout": 2},
 )
 
 
