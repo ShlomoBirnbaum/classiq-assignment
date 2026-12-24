@@ -78,12 +78,12 @@ Drop long logs and dead ends.
 
 ## Submission checklist
 
-- [ ] docker compose up --build works from clean state
-- [ ] POST /tasks works with sample QASM3
-- [ ] GET /tasks/<id> returns pending then completed
-- [ ] Unknown ID returns required error JSON
-- [ ] Invalid input is handled and documented
-- [ ] Integration tests pass
-- [ ] README explains setup, API, architecture, task integrity, trade-offs
-- [ ] No secrets committed
-- [ ] GitLab repo or ZIP ready
+- [x] docker compose up --build works from clean state
+- [x] POST /tasks works with sample QASM3
+- [x] GET /tasks/<id> returns pending then completed
+- [x] Unknown ID returns required error JSON
+- [x] Invalid input is handled and documented
+- [x] Integration tests pass
+- [x] README explains setup, API, architecture, task integrity, trade-offs
+- [x] No secrets committed
+- [x] GitLab repo or ZIP ready

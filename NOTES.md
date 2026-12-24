@@ -24,7 +24,7 @@ A small sweeper process requeues stale `pending` tasks and `running` tasks with 
 - [x] Celery worker and quantum execution
 - [x] Retry/requeue task-integrity logic (sweeper)
 - [x] Tests: API, quantum, integration
-- [ ] README and final clean run
+- [x] README and final clean run
 - [ ] Submit
 
 ## Tests run
@@ -35,6 +35,7 @@ A small sweeper process requeues stale `pending` tasks and `running` tasks with 
 - Stage 4: quantum and worker tests; in the real container: Bell, invalid QASM, memory cap, time limit, recovery after a killed process
 - Stage 5: sweeper tests; crash drills on the real stack with shortened timeouts, no task lost: submit while Redis is down, queue wiped, worker killed mid-circuit, Postgres killed mid-circuit, Postgres down when the time limit is reached
 - Stage 6: 6 integration tests on the running stack with normal settings, including a submission while Redis is down (about 70 s); 69 tests in total
+- Stage 7: fresh GitLab clone, image built without cache, empty database: README commands work and `pytest -q` gives 69 passed, none skipped
 
 Test files can run in parallel if each run gets its own `TEST_DATABASE_URL` (name ending in `_test`).
 
@@ -44,4 +45,4 @@ Test files can run in parallel if each run gets its own `TEST_DATABASE_URL` (nam
 
 ## Next step
 
-- Stage 7: README, run from a clean state, submission checklist
+- Choose how to submit (GitLab link or ZIP) and send it
