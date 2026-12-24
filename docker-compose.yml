@@ -25,6 +25,15 @@ services:
       timeout: 5s
       retries: 10
 
+  worker:
+    <<: *app
+    command: ["celery", "-A", "app.worker", "worker", "--concurrency", "2", "--loglevel", "${LOG_LEVEL:-INFO}"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
   # Runs once and exits; the other app services wait for it.
   migrate:
     <<: *app

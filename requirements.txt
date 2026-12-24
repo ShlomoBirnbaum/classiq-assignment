@@ -6,3 +6,6 @@ psycopg[binary]==3.3.11
 alembic==1.20.1
 celery[redis]==5.7.0
 redis==8.2.1
+qiskit==2.6.3
+qiskit-aer==0.18.4
+qiskit-qasm3-import==0.6.0
