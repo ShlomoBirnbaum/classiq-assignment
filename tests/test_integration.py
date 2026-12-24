@@ -12,6 +12,12 @@ import pytest
 API_URL = os.environ.get("API_URL", "http://localhost:8000")
 HEADER = 'OPENQASM 3.0;\ninclude "stdgates.inc";\n'
 BELL = HEADER + "qubit[2] q;\nbit[2] c;\nh q[0];\ncx q[0], q[1];\nc = measure q;\n"
+# Measuring mid-circuit makes the simulator repeat all the work for each of the 1024 shots.
+ENTANGLE = "".join(f"cx q[{i}], q[{i + 1}];\n" for i in range(12))
+SLOW = HEADER + (
+    f"qubit[13] q;\nbit[13] c;\nrx(0.3) q;\n{ENTANGLE}"
+    f"c[0] = measure q[0];\nreset q[0];\nh q[0];\n{ENTANGLE}c = measure q;\n"
+)
 PENDING = {"status": "pending", "message": "Task is still in progress."}
 
 
@@ -82,11 +88,41 @@ def test_unknown_task_is_not_found(api):
     assert response.json() == {"status": "error", "message": "Task not found."}
 
 
-def compose(*args: str) -> None:
-    subprocess.run(["docker", "compose", *args], check=True, capture_output=True, timeout=60)
+def compose(*args: str) -> str:
+    command = ["docker", "compose", *args]
+    result = subprocess.run(command, check=True, capture_output=True, text=True, timeout=60)
+    return result.stdout.strip()
 
 
-@pytest.mark.skipif(shutil.which("docker") is None, reason="needs the docker command")
+def query(sql: str) -> str:
+    psql = 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "$0"'
+    return compose("exec", "-T", "postgres", "sh", "-c", psql, sql)
+
+
+needs_docker = pytest.mark.skipif(shutil.which("docker") is None, reason="needs docker")
+
+
+@needs_docker
+def test_circuit_of_a_killed_worker_runs_again(api):
+    task_id = submit(api, SLOW)
+    status = f"SELECT status FROM tasks WHERE id = '{task_id}'"
+    deadline = time.monotonic() + 15
+    while query(status) != "running":
+        assert time.monotonic() < deadline, "the worker never started the circuit"
+
+    compose("kill", "worker")
+    try:
+        assert query(status) == "running"  # it was killed before it could finish
+        # Skip the rest of the 3-minute lease instead of waiting for it.
+        query(f"UPDATE tasks SET lease_expires_at = now() WHERE id = '{task_id}'")
+    finally:
+        compose("start", "worker")
+
+    assert wait_until_done(api, task_id, timeout=90)["status"] == "completed"
+    assert query(f"SELECT attempts FROM tasks WHERE id = '{task_id}'") == "2"
+
+
+@needs_docker
 def test_task_submitted_while_redis_is_down_is_not_lost(api):
     """Takes about a minute: the sweeper waits that long before enqueueing a task again."""
     compose("stop", "redis")

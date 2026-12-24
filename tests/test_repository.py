@@ -163,6 +163,28 @@ def test_only_ready_tasks_are_enqueued():
     assert repository.enqueue_ready_tasks(enqueued.append) == 0
 
 
+def test_new_task_becomes_ready_after_the_requeue_delay():
+    task_id = repository.create_task("qasm")
+
+    assert seconds_until("next_enqueue_at", task_id) == pytest.approx(
+        settings.requeue_after_seconds, abs=5
+    )
+
+
+def test_two_sweepers_do_not_enqueue_the_same_task():
+    task_id = repository.create_task("qasm")
+    make_ready(task_id)
+    enqueued = []
+
+    def enqueue_while_another_sweeper_runs(ready_id):
+        assert repository.enqueue_ready_tasks(enqueued.append) == 0
+        enqueued.append(ready_id)
+
+    repository.enqueue_ready_tasks(enqueue_while_another_sweeper_runs)
+
+    assert enqueued == [task_id]
+
+
 def test_failed_enqueue_leaves_task_ready():
     task_id = repository.create_task("qasm")
     make_ready(task_id)
