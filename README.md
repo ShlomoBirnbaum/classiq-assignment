@@ -56,7 +56,7 @@ curl http://localhost:8000/tasks/<task_id>
 
 **Invalid QASM is accepted with 202 and then becomes a `failed` task**, for example with the message `Invalid QASM3: syntax error at line 2, column 9`. Only the worker parses circuits, which keeps the API fast and gives circuit errors a single path.
 
-A circuit also fails if it has no measurements, needs more than 1 GB of simulator memory, or runs longer than 2 minutes.
+A circuit also fails if it has no measurements, has `input` parameters without a value, needs more than 1 GB of simulator memory, or runs longer than 2 minutes.
 
 ## Architecture
 
@@ -96,7 +96,7 @@ A task moves `pending -> running -> completed` or `failed`. Every step is a tran
 - **Saved before it is queued.** The API returns a task ID only after the task is committed. If Redis is down, the task is still accepted and the sweeper queues it later.
 - **Claimed by one worker.** Claiming is a single conditional `UPDATE`, so a duplicate message does nothing.
 - **Recovered after a crash.** A running task has a 3-minute lease. If its worker dies, the lease expires and the sweeper requeues the task.
-- **Protected from late results.** A worker can save a result only for the attempt it owns, so a stale worker can't overwrite a newer one.
+- **Protected from late results.** A worker can save a result or report a timeout only for the attempt it owns, so a worker that froze and woke up late can't affect a newer attempt.
 - **Limited to 3 attempts.** Unexpected errors are retried with backoff. Errors caused by the circuit itself are not retried.
 
 | Failure | Outcome |
@@ -120,7 +120,7 @@ python3 -m venv .venv
 ```
 
 - The unit and API tests use a separate `quantum_test` database, which they create themselves.
-- `tests/test_integration.py` covers submission, processing and results on the running stack. One test stops and restarts the Redis container to prove that nothing is lost, which takes about a minute.
+- `tests/test_integration.py` covers submission, processing and results on the running stack. One test stops Redis and another kills the worker, to prove that nothing is lost; both are started again afterwards. This takes about a minute and a half.
 - If the API isn't reachable, the integration tests are skipped. Add `-rs` to see why.
 
 ## Trade-offs
@@ -128,7 +128,8 @@ python3 -m venv .venv
 - **A sweeper instead of Celery's own retries.** Recovery depends only on Postgres, so there is one mechanism for every kind of failure. The cost is that recovery takes seconds to minutes. The timings are in `app/config.py`.
 - **Polling instead of push.** It is simple and matches the required API, but clients learn about a bad circuit only when they poll.
 - **Duplicate messages are allowed.** In a long backlog, waiting tasks are queued again every minute. Claiming makes the duplicates harmless.
-- **Slow submissions while Redis is down.** `POST /tasks` then takes 2-4 seconds, because looking up the stopped container has to time out.
+- **Slow submissions while Redis is down or frozen.** `POST /tasks` then takes 2-4 seconds, because the attempt to reach Redis has to time out.
+- **A new database connection for every transaction.** It adds about 20 ms, but a frozen Postgres leads to a 503 in 3 seconds instead of a request that hangs. Under heavy load, I would add PgBouncer.
 - **No idempotency key.** A client that loses the response and submits again creates a second task.
 
 Not included, but needed for real production use: authentication, rate limiting, task cancellation, deletion of old results, and metrics.

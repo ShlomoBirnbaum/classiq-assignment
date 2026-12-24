@@ -36,12 +36,14 @@ A small sweeper process requeues stale `pending` tasks and `running` tasks with 
 - Stage 5: sweeper tests; crash drills on the real stack with shortened timeouts, no task lost: submit while Redis is down, queue wiped, worker killed mid-circuit, Postgres killed mid-circuit, Postgres down when the time limit is reached
 - Stage 6: 6 integration tests on the running stack with normal settings, including a submission while Redis is down (about 70 s); 69 tests in total
 - Stage 7: fresh GitLab clone, image built without cache, empty database: README commands work and `pytest -q` gives 69 passed, none skipped
+- Independent review by a fresh agent, then fixes: image build conflict on a clean machine, vague errors for some bad circuits, late timeout of a frozen worker, hanging when Redis or Postgres is frozen, worker memory limit, lease checked against the time limit
+- After the fixes: 5 of 5 clean builds with the images deleted first; frozen Redis, Postgres and worker tested on real containers
 
 Test files can run in parallel if each run gets its own `TEST_DATABASE_URL` (name ending in `_test`).
 
 ## Known issues
 
-- With Redis stopped, POST takes 2-4 s because of the DNS lookup of the stopped container
+- With Redis stopped or frozen, POST takes 2-4 s
 
 ## Next step
 
