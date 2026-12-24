@@ -27,6 +27,8 @@ services:
   worker:
     <<: *app
     command: ["celery", "-A", "app.worker", "worker", "--concurrency", "2", "--loglevel", "${LOG_LEVEL:-INFO}"]
+    # Two processes at up to 1 GB of simulator memory each, plus room for Python and Qiskit.
+    mem_limit: 3g
     depends_on:
       migrate:
         condition: service_completed_successfully
