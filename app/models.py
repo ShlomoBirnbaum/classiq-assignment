@@ -42,6 +42,8 @@ class Task(Base):
     error: Mapped[str | None] = mapped_column(Text)
     # Counted at claim time, so attempts that kill the worker are counted too.
     attempts: Mapped[int] = mapped_column(server_default="0")
+    # The Celery message that started the current attempt.
+    message_id: Mapped[str | None] = mapped_column(Text)
     # A pending task past this time is (re)enqueued by the sweeper.
     next_enqueue_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     # A running task past this time is assumed to have lost its worker.

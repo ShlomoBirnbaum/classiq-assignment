@@ -66,34 +66,58 @@ def test_circuit_error_is_not_retried(circuit):
     )
 
 
-def report_failure(task_id: uuid.UUID, error: Exception):
+def report_failure(task_id: uuid.UUID, message_id: str, error: Exception):
     """Call the hook the way Celery does when an attempt ends with an error."""
-    worker.execute_task.on_failure(error, "celery-id", [str(task_id)], {}, None)
+    worker.execute_task.on_failure(error, message_id, [str(task_id)], {}, None)
     return repository.get_task(task_id)
+
+
+def test_worker_records_which_message_it_is_running(circuit):
+    circuit({"0": 1024})
+    task_id = repository.create_task("qasm")
+
+    worker.execute_task.apply(args=[str(task_id)], task_id="message-1")
+
+    assert repository.get_task(task_id).message_id == "message-1"
 
 
 def test_timeout_fails_the_running_task():
     task_id = repository.create_task("qasm")
-    repository.claim_task(task_id)
+    repository.claim_task(task_id, "message-1")
 
-    task = report_failure(task_id, TimeLimitExceeded(120))
+    task = report_failure(task_id, "message-1", TimeLimitExceeded(120))
 
     assert (task.status, task.error) == (TaskStatus.FAILED, worker.TIME_LIMIT_EXCEEDED)
 
 
+def test_late_timeout_does_not_fail_a_newer_attempt():
+    task_id = repository.create_task("qasm")
+    repository.claim_task(task_id, "message-1")
+    repository.retry_task(task_id, 1)
+    repository.claim_task(task_id, "message-2")
+
+    task = report_failure(task_id, "message-1", TimeLimitExceeded(120))
+
+    assert (task.status, task.attempts) == (TaskStatus.RUNNING, 2)
+
+
 def test_timeout_does_not_change_a_finished_task():
     task_id = repository.create_task("qasm")
-    repository.claim_task(task_id)
+    repository.claim_task(task_id, "message-1")
     repository.complete_task(task_id, 1, {"0": 1024})
 
-    assert report_failure(task_id, TimeLimitExceeded(120)).status == TaskStatus.COMPLETED
+    task = report_failure(task_id, "message-1", TimeLimitExceeded(120))
+
+    assert task.status == TaskStatus.COMPLETED
 
 
 def test_other_errors_are_left_for_recovery():
     task_id = repository.create_task("qasm")
-    repository.claim_task(task_id)
+    repository.claim_task(task_id, "message-1")
 
-    assert report_failure(task_id, ConnectionError("db")).status == TaskStatus.RUNNING
+    task = report_failure(task_id, "message-1", ConnectionError("db"))
+
+    assert task.status == TaskStatus.RUNNING
 
 
 def test_unexpected_error_is_retried_until_it_succeeds(circuit):

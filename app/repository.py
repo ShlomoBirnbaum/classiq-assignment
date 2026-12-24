@@ -35,7 +35,7 @@ def get_task(task_id: uuid.UUID) -> Task | None:
         return session.get(Task, task_id)
 
 
-def claim_task(task_id: uuid.UUID) -> Task | None:
+def claim_task(task_id: uuid.UUID, message_id: str | None = None) -> Task | None:
     """Move pending -> running. Returns None if the task isn't pending.
 
     Only one of several concurrent callers gets the task, so duplicate messages are harmless.
@@ -47,6 +47,7 @@ def claim_task(task_id: uuid.UUID) -> Task | None:
             .values(
                 status=TaskStatus.RUNNING,
                 attempts=Task.attempts + 1,
+                message_id=message_id,
                 lease_expires_at=_seconds_from_now(settings.lease_seconds),
             )
             .returning(Task)
@@ -54,11 +55,22 @@ def claim_task(task_id: uuid.UUID) -> Task | None:
 
 
 def complete_task(task_id: uuid.UUID, attempt: int, result: dict[str, int]) -> bool:
-    return _update_running_task(task_id, attempt, status=TaskStatus.COMPLETED, result=result)
+    return _update_running_task(
+        task_id, Task.attempts == attempt, status=TaskStatus.COMPLETED, result=result
+    )
 
 
 def fail_task(task_id: uuid.UUID, attempt: int, error: str) -> bool:
-    return _update_running_task(task_id, attempt, status=TaskStatus.FAILED, error=error)
+    return _update_running_task(
+        task_id, Task.attempts == attempt, status=TaskStatus.FAILED, error=error
+    )
+
+
+def fail_timed_out_task(task_id: uuid.UUID, message_id: str, error: str) -> bool:
+    """Like fail_task, for a caller that knows the Celery message but not the attempt number."""
+    return _update_running_task(
+        task_id, Task.message_id == message_id, status=TaskStatus.FAILED, error=error
+    )
 
 
 def retry_task(task_id: uuid.UUID, attempt: int) -> bool:
@@ -67,19 +79,24 @@ def retry_task(task_id: uuid.UUID, attempt: int) -> bool:
         return fail_task(task_id, attempt, TOO_MANY_ATTEMPTS)
     delay = settings.retry_delay_seconds * 2 ** (attempt - 1)
     return _update_running_task(
-        task_id, attempt, status=TaskStatus.PENDING, next_enqueue_at=_seconds_from_now(delay)
+        task_id,
+        Task.attempts == attempt,
+        status=TaskStatus.PENDING,
+        next_enqueue_at=_seconds_from_now(delay),
     )
 
 
-def _update_running_task(task_id: uuid.UUID, attempt: int, **values) -> bool:
-    """Returns False, changing nothing, if this attempt no longer owns the task."""
+def _update_running_task(
+    task_id: uuid.UUID, is_current_attempt: ColumnElement[bool], **values
+) -> bool:
+    """Returns False, changing nothing, if the caller's attempt no longer owns the task."""
     with SessionLocal.begin() as session:
         updated_id = session.scalar(
             update(Task)
             .where(
                 Task.id == task_id,
                 Task.status == TaskStatus.RUNNING,
-                Task.attempts == attempt,
+                is_current_attempt,
             )
             .values(lease_expires_at=None, **values)
             .returning(Task.id)

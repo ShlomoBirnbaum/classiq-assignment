@@ -30,19 +30,19 @@ class CircuitTask(CeleryTask):
         """
         if not isinstance(exc, TimeLimitExceeded):
             return
-        task = repository.get_task(uuid.UUID(args[0]))
-        if task and repository.fail_task(task.id, task.attempts, TIME_LIMIT_EXCEEDED):
-            logger.warning("Task %s exceeded the time limit", task.id)
+        # If this worker was frozen for a while, another one may already own the task.
+        if repository.fail_timed_out_task(uuid.UUID(args[0]), celery_id, TIME_LIMIT_EXCEEDED):
+            logger.warning("Task %s exceeded the time limit", args[0])
 
 
-@celery_app.task(name=EXECUTE_TASK, base=CircuitTask)
-def execute_task(task_id: str) -> None:
+@celery_app.task(name=EXECUTE_TASK, base=CircuitTask, bind=True)
+def execute_task(self, task_id: str) -> None:
     """Run one attempt of a task.
 
     If the database is lost or the process dies at any point, the exception or crash is
     left alone: the task stays pending or running in Postgres and the sweeper recovers it.
     """
-    task = repository.claim_task(uuid.UUID(task_id))
+    task = repository.claim_task(uuid.UUID(task_id), self.request.id)
     if task is None:
         logger.info("Task %s is not pending; ignoring duplicate message", task_id)
         return
